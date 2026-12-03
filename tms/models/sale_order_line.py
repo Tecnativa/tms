@@ -65,12 +65,18 @@ class SaleOrderLine(models.Model):
         string="DZIP", store=True, related="shipping_destination_id.zip"
     )
 
-    @api.depends("order_id.order_line.sequence", "order_id.order_line.level")
+    @api.depends(
+        "order_id.order_line.sequence",
+        "order_id.order_line.level",
+        "order_id.order_line.product_id",
+    )
     def _compute_parent_line_id(self):
         for line in self.filtered("level"):
             parent_line = line.order_id.order_line.filtered(
                 lambda x, current_line=line: x.level < current_line.level
                 and x.sequence <= current_line.sequence
+                and x.product_id.service_tracking
+                in ("task_global_project", "task_in_project")
             )
             line.parent_line_id = parent_line[-1:]
 
@@ -136,8 +142,8 @@ class SaleOrderLine(models.Model):
         # Analytic
         vals.update(self.env["tms.analytic"].analytic_fields_vals(self))
         # Extra
-        if self.parent_line_id:
-            parent_task = self.parent_line_id.task_id
+        parent_task = self.parent_line_id.task_id
+        if parent_task:
             vals["parent_id"] = parent_task.id
             vals["project_id"] = parent_task.project_id.id
             vals["display_in_project"] = True

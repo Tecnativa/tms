@@ -2,7 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 from psycopg2 import IntegrityError
 
-from odoo import fields
+from odoo import Command, fields
 from odoo.exceptions import UserError
 from odoo.tests import Form
 from odoo.tools import mute_logger
@@ -136,6 +136,42 @@ class TestTMSFlow(TestTMS):
             "T-2"
         )[0]
         self.assertEqual(Vehicle.browse(tractor_id).model_id, self.vehicle_model)
+
+    def _create_level_order(self, *products):
+        sale_order = self.env["sale.order"].create(
+            {
+                "partner_id": self.customer.id,
+                "order_line": [
+                    Command.create({"product_id": product.id, "sequence": sequence})
+                    for sequence, product in enumerate(products)
+                ],
+            }
+        )
+        sale_order.action_confirm()
+        return sale_order.order_line
+
+    def test_subtask_parent_skips_lines_without_task(self):
+        main_line, extra_line = self._create_level_order(
+            self.ordered_product_tmpl.product_variant_id,
+            self.surcharge_product,
+            self.extra_product,
+        )[::2]
+        self.assertEqual(extra_line.parent_line_id, main_line)
+        self.assertEqual(extra_line.task_id.parent_id, main_line.task_id)
+        self.assertEqual(extra_line.task_id.project_id, main_line.task_id.project_id)
+
+    def test_subtask_without_parent_task_keeps_order_project(self):
+        # Global project tasks are generated after the task_in_project ones
+        self.ordered_product_tmpl.write(
+            {"service_tracking": "task_global_project", "project_id": self.project.id}
+        )
+        main_line, extra_line = self._create_level_order(
+            self.ordered_product_tmpl.product_variant_id, self.extra_product
+        )
+        self.assertEqual(extra_line.parent_line_id, main_line)
+        self.assertFalse(extra_line.task_id.parent_id)
+        self.assertTrue(extra_line.task_id.project_id)
+        self.assertEqual(extra_line.task_id.project_id, extra_line.project_id)
 
     def test_task_state_from_folded_stage(self):
         Stage = self.env["project.task.type"]
