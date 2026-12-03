@@ -117,3 +117,14 @@ class TestTMS(common.TransactionCase):
                 "invoicing_finished_task": True,
             }
         )
+        cls.surcharge_product = cls.env["product.product"].create(
+            {"name": "Fuel surcharge", "type": "service", "service_tracking": "no"}
+        )
+        cls.extra_product = cls.env["product.product"].create(
+            {
+                "name": "Extra stop",
+                "type": "service",
+                "service_tracking": "task_in_project",
+                "level": 5,
+            }
+        )
